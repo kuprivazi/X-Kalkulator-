@@ -13,12 +13,31 @@ const ROWS = [
   ['7', '8', '9', '×'],
   ['4', '5', '6', '−'],
   ['1', '2', '3', '+'],
-  ['±', '0', '.', '='],
+  ['±', '0', ',', '='],
 ];
 const OPS = ['÷', '×', '−', '+'];
 const isOp = (c) => OPS.includes(c);
-const fmt = (n) => String(parseFloat(n.toPrecision(12)));
-const show = (e) => e.replace(/-/g, '−');
+
+// angka -> teks (maks 15 digit penting), null jika terlalu besar
+const fmt = (n) => {
+  if (!Number.isFinite(n) || Math.abs(n) >= 1e15) return null;
+  let s = parseFloat(n.toPrecision(15)).toString();
+  if (/e/i.test(s)) s = n.toFixed(10).replace(/\.?0+$/, '');
+  return s;
+};
+
+// "1234567.5" -> "1.234.567,5"
+const fmtNum = (s) => {
+  const neg = s.startsWith('-');
+  const body = neg ? s.slice(1) : s;
+  const [int, dec] = body.split('.');
+  const dots = int.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return (neg ? '-' : '') + dots + (dec !== undefined ? ',' + dec : '');
+};
+
+// ekspresi -> teks tampilan
+const show = (e) =>
+  e.replace(/-?\d+\.?\d*/g, (m) => fmtNum(m)).replace(/-/g, '−');
 
 const evaluate = (e) => {
   const tokens = e.match(/-?\d+\.?\d*|[+−×÷]/g);
@@ -40,7 +59,9 @@ const evaluate = (e) => {
     const b = parseFloat(out[i + 1]);
     r = out[i] === '+' ? r + b : r - b;
   }
-  return Number.isFinite(r) ? fmt(r) : 'Error';
+  if (!Number.isFinite(r)) return 'Error';
+  const f = fmt(r);
+  return f === null ? 'Error' : f;
 };
 
 const preview = (expr) => {
@@ -58,16 +79,16 @@ export default function App() {
 
   const res = preview(expr);
 
-  const clearAll = () => {
-    setExpr('');
+  const useResult = (val) => {
     setLast(null);
-    setHistory([]);
+    if (expr === '' || isOp(expr.slice(-1))) setExpr(expr + val);
   };
 
   const press = (k) => {
     if (k === 'C') {
       setExpr('');
       setLast(null);
+      setHistory([]);
       return;
     }
 
@@ -105,17 +126,17 @@ export default function App() {
       return;
     }
 
-    if (expr.length >= 40) return;
+    if (expr.length >= 60) return;
 
     if (/\d/.test(k)) {
       const seg = expr.match(/[\d.]*$/)[0];
-      if (seg.length >= 12) return;
+      if (seg.replace('.', '').length >= 15) return;
       if (seg === '0') setExpr(expr.slice(0, -1) + k);
       else setExpr(expr + k);
       return;
     }
 
-    if (k === '.') {
+    if (k === ',') {
       const seg = expr.match(/[\d.]*$/)[0];
       if (seg === '') setExpr(expr + '0.');
       else if (!seg.includes('.')) setExpr(expr + '.');
@@ -136,7 +157,8 @@ export default function App() {
       const m = expr.match(/-?\d+\.?\d*$/);
       if (m) {
         const n = m[0];
-        setExpr(expr.slice(0, expr.length - n.length) + fmt(parseFloat(n) / 100));
+        const p = fmt(parseFloat(n) / 100);
+        if (p !== null) setExpr(expr.slice(0, expr.length - n.length) + p);
       }
       return;
     }
@@ -157,7 +179,13 @@ export default function App() {
         {history.map((h, i) => (
           <View key={i} style={s.hItem}>
             <Text style={s.hText}>{show(h.expr)}</Text>
-            <Text style={s.hText}>= {h.result}</Text>
+            <Pressable
+              onPress={() => useResult(h.result)}
+              hitSlop={10}
+              style={({ pressed }) => pressed && { opacity: 0.5 }}
+            >
+              <Text style={[s.hText, s.hResult]}>= {fmtNum(h.result)}</Text>
+            </Pressable>
           </View>
         ))}
       </ScrollView>
@@ -173,7 +201,9 @@ export default function App() {
         >
           {show(expr) || '0'}
         </Text>
-        <Text style={s.res}>{res !== null ? `= ${res}` : ' '}</Text>
+        <Text style={s.res}>
+          {res !== null ? `= ${res === 'Error' ? res : fmtNum(res)}` : ' '}
+        </Text>
       </View>
 
       <View style={s.pad}>
@@ -186,7 +216,6 @@ export default function App() {
                 <Pressable
                   key={k}
                   onPress={() => press(k)}
-                  onLongPress={k === 'C' ? clearAll : undefined}
                   style={({ pressed }) => [
                     s.btn,
                     eq && s.btnEq,
@@ -218,6 +247,7 @@ const s = StyleSheet.create({
   },
   hItem: { alignItems: 'flex-end', marginBottom: 14 },
   hText: { fontSize: 22, color: '#B5B5B0' },
+  hResult: { color: '#9A9A95' },
   line: {
     height: 1,
     backgroundColor: '#E4E4E0',
