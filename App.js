@@ -1,5 +1,12 @@
-import { useState } from 'react';
-import { View, Text, Pressable, StyleSheet, StatusBar } from 'react-native';
+import { useState, useRef } from 'react';
+import {
+  View,
+  Text,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  StatusBar,
+} from 'react-native';
 
 const ROWS = [
   ['C', '⌫', '%', '÷'],
@@ -9,104 +16,184 @@ const ROWS = [
   ['±', '0', '.', '='],
 ];
 const OPS = ['÷', '×', '−', '+'];
+const isOp = (c) => OPS.includes(c);
+const fmt = (n) => String(parseFloat(n.toPrecision(12)));
+const show = (e) => e.replace(/-/g, '−');
 
-const calc = (a, b, op) => {
-  const x = parseFloat(a);
-  const y = parseFloat(b);
-  let r = 0;
-  if (op === '+') r = x + y;
-  if (op === '−') r = x - y;
-  if (op === '×') r = x * y;
-  if (op === '÷') {
-    if (y === 0) return 'Error';
-    r = x / y;
+const evaluate = (e) => {
+  const tokens = e.match(/-?\d+\.?\d*|[+−×÷]/g);
+  if (!tokens) return null;
+  const out = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (t === '×' || t === '÷') {
+      const a = parseFloat(out.pop());
+      const b = parseFloat(tokens[++i]);
+      if (t === '÷' && b === 0) return 'Error';
+      out.push(String(t === '×' ? a * b : a / b));
+    } else {
+      out.push(t);
+    }
   }
-  return String(parseFloat(r.toPrecision(12)));
+  let r = parseFloat(out[0]);
+  for (let i = 1; i < out.length; i += 2) {
+    const b = parseFloat(out[i + 1]);
+    r = out[i] === '+' ? r + b : r - b;
+  }
+  return Number.isFinite(r) ? fmt(r) : 'Error';
+};
+
+const preview = (expr) => {
+  let e = expr;
+  while (e && isOp(e.slice(-1))) e = e.slice(0, -1);
+  if (!/[+−×÷]/.test(e)) return null;
+  return evaluate(e);
 };
 
 export default function App() {
-  const [cur, setCur] = useState('0');
-  const [prev, setPrev] = useState(null);
-  const [op, setOp] = useState(null);
-  const [fresh, setFresh] = useState(false);
+  const [expr, setExpr] = useState('');
+  const [history, setHistory] = useState([]);
+  const [last, setLast] = useState(null);
+  const scrollRef = useRef(null);
 
-  const reset = () => {
-    setCur('0');
-    setPrev(null);
-    setOp(null);
-    setFresh(false);
+  const res = preview(expr);
+
+  const clearAll = () => {
+    setExpr('');
+    setLast(null);
+    setHistory([]);
   };
 
   const press = (k) => {
-    if (k === 'C') return reset();
-    if (cur === 'Error') return;
+    if (k === 'C') {
+      setExpr('');
+      setLast(null);
+      return;
+    }
+
+    if (k === '=') {
+      if (res !== null && res !== 'Error') {
+        let e = expr;
+        while (e && isOp(e.slice(-1))) e = e.slice(0, -1);
+        e = e.replace(/\.$/, '');
+        setHistory([...history, { expr: e, result: res }]);
+        setLast(res);
+        setExpr('');
+      }
+      return;
+    }
+
+    if (isOp(k)) {
+      if (expr === '') {
+        if (last !== null) setExpr(last + k);
+        else if (k === '−') setExpr('-');
+        return;
+      }
+      if (expr === '-') return;
+      let e = expr;
+      if (e.endsWith('.')) e = e.slice(0, -1);
+      if (isOp(e.slice(-1))) e = e.slice(0, -1);
+      setExpr(e + k);
+      setLast(null);
+      return;
+    }
+
+    setLast(null);
+
+    if (k === '⌫') {
+      setExpr(expr.slice(0, -1));
+      return;
+    }
+
+    if (expr.length >= 40) return;
 
     if (/\d/.test(k)) {
-      if (fresh || cur === '0') {
-        setCur(k);
-        setFresh(false);
-      } else if (cur.length < 12) {
-        setCur(cur + k);
+      const seg = expr.match(/[\d.]*$/)[0];
+      if (seg.length >= 12) return;
+      if (seg === '0') setExpr(expr.slice(0, -1) + k);
+      else setExpr(expr + k);
+      return;
+    }
+
+    if (k === '.') {
+      const seg = expr.match(/[\d.]*$/)[0];
+      if (seg === '') setExpr(expr + '0.');
+      else if (!seg.includes('.')) setExpr(expr + '.');
+      return;
+    }
+
+    if (k === '±') {
+      const m = expr.match(/-?\d+\.?\d*$/);
+      if (m) {
+        const n = m[0];
+        const t = n.startsWith('-') ? n.slice(1) : '-' + n;
+        setExpr(expr.slice(0, expr.length - n.length) + t);
       }
-    } else if (k === '.') {
-      if (fresh) {
-        setCur('0.');
-        setFresh(false);
-      } else if (!cur.includes('.')) {
-        setCur(cur + '.');
+      return;
+    }
+
+    if (k === '%') {
+      const m = expr.match(/-?\d+\.?\d*$/);
+      if (m) {
+        const n = m[0];
+        setExpr(expr.slice(0, expr.length - n.length) + fmt(parseFloat(n) / 100));
       }
-    } else if (k === '⌫') {
-      if (!fresh) setCur(cur.length > 1 ? cur.slice(0, -1) : '0');
-    } else if (k === '±') {
-      if (cur !== '0') setCur(cur.startsWith('-') ? cur.slice(1) : '-' + cur);
-    } else if (k === '%') {
-      setCur(String(parseFloat(cur) / 100));
-    } else if (OPS.includes(k)) {
-      if (op && !fresh) {
-        const r = calc(prev, cur, op);
-        setCur(r);
-        setPrev(r);
-      } else {
-        setPrev(cur);
-      }
-      setOp(k);
-      setFresh(true);
-    } else if (k === '=') {
-      if (op) {
-        setCur(calc(prev, cur, op));
-        setPrev(null);
-        setOp(null);
-        setFresh(true);
-      }
+      return;
     }
   };
 
   return (
     <View style={s.container}>
       <StatusBar barStyle="dark-content" />
-      <View style={s.display}>
-        <Text style={s.sub}>{prev && op ? `${prev} ${op}` : ' '}</Text>
-        <Text style={s.main} numberOfLines={1} adjustsFontSizeToFit>
-          {cur}
+
+      <ScrollView
+        ref={scrollRef}
+        style={s.historyBox}
+        contentContainerStyle={s.historyContent}
+        onContentSizeChange={() =>
+          scrollRef.current && scrollRef.current.scrollToEnd({ animated: true })
+        }
+      >
+        {history.map((h, i) => (
+          <View key={i} style={s.hItem}>
+            <Text style={s.hText}>{show(h.expr)}</Text>
+            <Text style={s.hText}>= {h.result}</Text>
+          </View>
+        ))}
+      </ScrollView>
+
+      {history.length > 0 && <View style={s.line} />}
+
+      <View style={s.current}>
+        <Text
+          style={s.expr}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.4}
+        >
+          {show(expr) || '0'}
         </Text>
+        <Text style={s.res}>{res !== null ? `= ${res}` : ' '}</Text>
       </View>
+
       <View style={s.pad}>
         {ROWS.map((row, i) => (
           <View key={i} style={s.row}>
             {row.map((k) => {
-              const isOp = OPS.includes(k);
-              const isEq = k === '=';
+              const op = OPS.includes(k);
+              const eq = k === '=';
               return (
                 <Pressable
                   key={k}
                   onPress={() => press(k)}
+                  onLongPress={k === 'C' ? clearAll : undefined}
                   style={({ pressed }) => [
                     s.btn,
-                    isEq && s.btnEq,
+                    eq && s.btnEq,
                     pressed && { opacity: 0.55 },
                   ]}
                 >
-                  <Text style={[s.btnText, isOp && s.opText, isEq && s.eqText]}>
+                  <Text style={[s.btnText, op && s.opText, eq && s.eqText]}>
                     {k}
                   </Text>
                 </Pressable>
@@ -121,15 +208,35 @@ export default function App() {
 
 const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F7F7F5' },
-  display: {
-    flex: 1,
+  historyBox: { flex: 1 },
+  historyContent: {
+    flexGrow: 1,
     justifyContent: 'flex-end',
-    alignItems: 'flex-end',
     paddingHorizontal: 28,
-    paddingBottom: 24,
+    paddingTop: 48,
+    paddingBottom: 12,
   },
-  sub: { fontSize: 20, color: '#9A9A95', marginBottom: 4 },
-  main: { fontSize: 72, fontWeight: '300', color: '#111' },
+  hItem: { alignItems: 'flex-end', marginBottom: 14 },
+  hText: { fontSize: 22, color: '#B5B5B0' },
+  line: {
+    height: 1,
+    backgroundColor: '#E4E4E0',
+    marginHorizontal: 28,
+  },
+  current: {
+    paddingHorizontal: 28,
+    paddingTop: 16,
+    paddingBottom: 20,
+    alignItems: 'flex-end',
+  },
+  expr: {
+    alignSelf: 'stretch',
+    textAlign: 'right',
+    fontSize: 56,
+    fontWeight: '400',
+    color: '#111',
+  },
+  res: { fontSize: 26, fontWeight: '300', color: '#8A8A85', marginTop: 4 },
   pad: { paddingHorizontal: 24, paddingBottom: 40, gap: 12 },
   row: { flexDirection: 'row', justifyContent: 'space-between' },
   btn: {
