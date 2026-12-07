@@ -21,6 +21,12 @@ jobs:
           java-version: 17
       - run: npm install
       - run: npx expo install --fix
+      - name: Siapkan ikon
+        run: |
+          sudo apt-get install -y imagemagick
+          mkdir -p assets
+          SRC=$(ls *.jpg *.jpeg *.png 2>/dev/null | head -n 1)
+          convert "$SRC" -resize 1024x1024! assets/icon.png
       - run: npx expo prebuild --platform android --no-install
       - run: cd android && ./gradlew assembleRelease
       - uses: softprops/action-gh-release@v2
