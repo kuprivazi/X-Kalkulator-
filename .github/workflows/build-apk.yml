@@ -25,8 +25,13 @@ jobs:
         run: |
           sudo apt-get install -y imagemagick
           mkdir -p assets
-          SRC=$(find . -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \) -not -path './node_modules/*' -not -path './.git/*' | head -n 1)
+          SRC=$(find . -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \) -not -path './node_modules/*' -not -path './.git/*' -not -path './assets/*' | head -n 1)
           echo "Gambar ikon: $SRC"
           if [ -z "$SRC" ]; then echo "Gambar tidak ditemukan di repo"; exit 1; fi
-          file "$SRC"
           convert "$SRC" -resize 1024x1024! assets/icon.png
+      - run: npx expo prebuild --platform android --no-install
+      - run: cd android && ./gradlew assembleRelease
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}-${{ github.run_attempt }}
+          files: android/app/build/outputs/apk/release/app-release.apk
